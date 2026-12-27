@@ -115,6 +115,6 @@ class DispatchWorker {
                 WHERE o.status='READY' AND o.rider_id IS NULL AND o.next_dispatch_at <= clock_timestamp()
                   AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id=o.id AND f.status='PENDING')
                 RETURNING o.id
-                """, UUID.class).forEach(queue::publish);
+                """, UUID.class).forEach(this::dispatch);
     }
 }
