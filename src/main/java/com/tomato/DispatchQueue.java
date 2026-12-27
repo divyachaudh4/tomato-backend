@@ -20,7 +20,7 @@ class DispatchQueue {
 
     @Bean
     static NewTopic orderReadyTopic() {
-        return TopicBuilder.name(TOPIC).partitions(3).replicas(1).build();
+        return TopicBuilder.name(TOPIC).partitions(2).replicas(1).build();
     }
 
     /** Called after the database commit. If it is lost, the scheduler publishes the order again. */

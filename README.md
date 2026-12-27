@@ -1,4 +1,3 @@
-<div align="center">
 
 # 🍅 Tomato
 
@@ -12,7 +11,7 @@ Order → Pay → Cook → Dispatch → Track → Deliver
 [Redis](https://img.shields.io/badge/Redis-GEO-DC382D)
 [Kafka](https://img.shields.io/badge/Kafka-dispatch-231F20)
 
-[**Live app**](<LIVE_URL>/app.html) · [**API docs**](<LIVE_URL>/docs) · [**Architecture**](ARCHITECTURE.md)
+[**Live app**](/app.html) · [**API docs**](/docs) · [**Architecture**](ARCHITECTURE.md)
 
 </div>
 
@@ -55,7 +54,7 @@ Running outside Compose also needs `DB_URL`, `DB_USER`, `REDIS_URL` and `KAFKA_B
 
 ## 🔑 Test logins
 
-Create them once with `python scripts/seed.py <LIVE_URL>`, then call `POST /api/auth/login`.
+Create them once with `python scripts/seed.py https://tomato-api-vvkv.onrender.com`, then call `POST /api/auth/login`.
 
 | Role | Email | Password |
 |---|---|---|

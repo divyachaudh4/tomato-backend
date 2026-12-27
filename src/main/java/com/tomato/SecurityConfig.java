@@ -49,7 +49,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(a -> a
                         // SSE streams are re-dispatched asynchronously after they were authorised
                         .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
-                        .requestMatchers("/app.html","/chat.html","/health", "/api/auth/**", "/api/eval/**", "/api/payments/webhook",
+                        .requestMatchers("/","/app.html","/chat.html","/health", "/api/auth/**", "/api/eval/**", "/api/payments/webhook",
                                 "/docs", "/swagger-ui/**", "/v3/api-docs/**", "/error").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e

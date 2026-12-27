@@ -18,4 +18,10 @@ public class HealthController {
         db.queryForObject("SELECT 1", Integer.class);
         return Map.of("ok", true);
     }
+    
+    @GetMapping("/")
+    public org.springframework.http.ResponseEntity<Void> home() {
+        return org.springframework.http.ResponseEntity.status(302)
+                .header("Location", "/app.html").build();
+    }
 }
