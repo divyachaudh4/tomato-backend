@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tomato Support</title>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:480px;margin:24px auto;padding:0 12px}
+  h1{color:#c0392b;font-size:1.4rem}
+  input,button{font:inherit;padding:10px;border:1px solid #bbb;border-radius:8px}
+  button{background:#c0392b;color:#fff;border:0;cursor:pointer}
+  #log{height:360px;overflow-y:auto;border:1px solid #ddd;border-radius:8px;padding:10px;margin:10px 0}
+  .m{padding:8px 12px;border-radius:12px;margin:6px 0;background:#f1f1f1;white-space:pre-wrap}
+  .me{background:#fde2de;margin-left:60px}
+  .row{display:flex;gap:6px;margin:6px 0}
+  .row input{flex:1;min-width:0}
+</style>
+</head>
+<body>
+<h1>Tomato Support</h1>
+<div class="row">
+  <input id="token" type="password" placeholder="Customer token">
+  <button id="demo">Demo order</button>
+</div>
+<div id="log"></div>
+<div class="row">
+  <input id="q" placeholder="Where is my order?">
+  <button id="send">Send</button>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+
+function add(text, mine) {
+  const d = document.createElement('div');
+  d.className = mine ? 'm me' : 'm';
+  d.textContent = text;
+  $('log').appendChild(d);
+  $('log').scrollTop = $('log').scrollHeight;
+}
+
+async function post(path, body, headers = {}) {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', ...headers},
+    body: JSON.stringify(body)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error?.message || 'Request failed: ' + res.status);
+  return data;
+}
+
+async function send() {
+  const question = $('q').value.trim();
+  if (!question) return;
+  if (!$('token').value) return add('Paste a customer token or press Demo order.');
+  add(question, true);
+  $('q').value = '';
+  try {
+    const r = await post('/api/support/ask', {question}, {Authorization: 'Bearer ' + $('token').value});
+    add(r.answer + '\n(source: ' + r.source + ')');
+  } catch (e) {
+    add(e.message);
+  }
+}
+
+// needs EVAL_HOOKS=true
+$('demo').onclick = async () => {
+  try {
+    const a = await post('/api/eval/actors',
+      {riders: 0, restaurants: 1, customers: 1, near: {lat: 18.52, lng: 73.85}});
+    $('token').value = a.customers[0].token;
+    await post('/api/orders', {restaurant_id: a.restaurants[0].id},
+      {Authorization: 'Bearer ' + $('token').value, 'Idempotency-Key': crypto.randomUUID()});
+    add('Demo order created. Ask: Where is my order?');
+  } catch (e) {
+    add(e.message);
+  }
+};
+
+$('send').onclick = send;
+$('q').onkeydown = e => { if (e.key === 'Enter') send(); };
+</script>
+</body>
+</html>

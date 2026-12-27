@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tomato</title>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:560px;margin:20px auto;padding:0 12px}
+  h1{color:#c0392b;margin:0 0 8px}
+  section{border:1px solid #ddd;border-radius:10px;padding:10px 14px;margin:10px 0}
+  h2{font-size:1rem;margin:0 0 8px}
+  button{font:inherit;padding:8px 14px;border:0;border-radius:8px;background:#c0392b;color:#fff;cursor:pointer;margin:2px}
+  button:disabled{background:#ccc;cursor:default}
+  input{font:inherit;padding:8px;width:65%}
+  #live{background:#fff4e5;white-space:pre-line}
+  #msg{color:#b00}
+</style>
+</head>
+<body>
+<h1>Tomato</h1>
+<button id="start">Start new demo</button>
+<div id="msg"></div>
+<section id="live">Press "Start new demo".</section>
+<section><h2>1. Customer</h2>
+  <button id="order" disabled>Order 2 Dosa (240)</button>
+  <button id="pay" disabled>Pay</button></section>
+<section><h2>2. Restaurant</h2>
+  <button id="raccept" disabled>Accept order</button>
+  <button id="ready" disabled>Food ready</button></section>
+<section><h2>3. Rider</h2>
+  <button id="accept" disabled>Accept offer</button>
+  <button id="pickup" disabled>Picked up</button>
+  <button id="deliver" disabled>Delivered</button></section>
+<section><h2>Ask support</h2>
+  <input id="q" value="Where is my order?"> <button id="ask" disabled>Ask</button>
+  <p id="answer"></p></section>
+<script>
+const $ = id => document.getElementById(id);
+const HOME = {lat: 18.52, lng: 73.85}, DROP = {lat: 18.528, lng: 73.858};
+let rider, rest, cust, order, offerId, pos, stream, eta, timers = [];
+
+async function api(method, path, who, body, extra = {}) {
+  const headers = {'Content-Type': 'application/json', ...extra};
+  if (who) headers.Authorization = 'Bearer ' + who.token;
+  const res = await fetch(path, {method, headers, body: typeof body === 'string' ? body : body && JSON.stringify(body)});
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error?.message || 'Request failed: ' + res.status);
+  return data;
+}
+
+function on(id, fn) {
+  $(id).onclick = async () => {
+    $('msg').textContent = '';
+    try { await fn(); await refresh(); } catch (e) { $('msg').textContent = e.message; }
+  };
+}
+
+function draw() {
+  const s = order?.status, mine = order?.rider_id;
+  const can = {order: cust && !order, pay: s === 'PLACED' && !order.paid, raccept: s === 'PLACED' && order.paid,
+    ready: s === 'ACCEPTED', accept: s === 'READY' && !mine && offerId, pickup: s === 'READY' && mine,
+    deliver: s === 'PICKED_UP', ask: !!order};
+  for (const [id, ok] of Object.entries(can)) $(id).disabled = !ok;
+  $('live').textContent = !order ? 'Rider is online. Place an order.' :
+    'Status: ' + s + (order.paid ? ' (paid)' : ' (not paid)') +
+    (eta != null ? '\nETA: ' + Math.ceil(eta / 60) + ' min' : '') +
+    (mine ? '\nRider location: ' + pos.lat.toFixed(4) + ', ' + pos.lng.toFixed(4) : '') +
+    (offerId && !mine && s === 'READY' ? '\nRider has an offer. Accept within 30 seconds.' : '');
+}
+
+async function refresh() {
+  if (!order) return draw();
+  order = await api('GET', '/api/orders/' + order.id, cust);
+  eta = order.eta_seconds;
+  const {offers} = await api('GET', `/api/riders/${rider.id}/offers`, rider);
+  offerId = offers.find(o => o.order_id === order.id)?.offer_id;
+  draw();
+}
+
+// the rider moves a step toward the next stop, then reports the position
+async function ping() {
+  if (order?.rider_id && order.status !== 'DELIVERED') {
+    const to = order.status === 'PICKED_UP' ? DROP : HOME;
+    pos = {lat: pos.lat + (to.lat - pos.lat) * 0.3, lng: pos.lng + (to.lng - pos.lng) * 0.3};
+  }
+  await api('POST', `/api/riders/${rider.id}/location`, rider, pos);
+}
+
+on('start', async () => {
+  timers.forEach(clearInterval);
+  stream?.close();
+  const a = await api('POST', '/api/eval/actors', null, {riders: 1, restaurants: 1, customers: 1, near: HOME});
+  [rider, rest, cust] = [a.riders[0], a.restaurants[0], a.customers[0]];
+  order = offerId = eta = null;
+  $('answer').textContent = '';
+  pos = {lat: 18.514, lng: 73.845};
+  await ping();
+  const quietly = fn => () => fn().catch(e => $('msg').textContent = e.message);
+  timers = [setInterval(quietly(ping), 5000), setInterval(quietly(refresh), 2000)];
+});
+
+on('order', async () => {
+  order = await api('POST', '/api/orders', cust,
+    {restaurant_id: rest.id, items: [{name: 'Dosa', quantity: 2, price: 120}], delivery: DROP},
+    {'Idempotency-Key': crypto.randomUUID()});
+  stream = new EventSource(`/api/orders/${order.id}/track?token=${cust.token}`);
+  const update = e => {
+    const data = JSON.parse(e.data);
+    eta = data.eta_seconds;
+    if (data.status === 'DELIVERED') stream.close();
+    draw();
+  };
+  stream.addEventListener('status', update);
+  stream.addEventListener('location', update);
+});
+
+// mock payment provider: signs the webhook with the public test secret
+on('pay', async () => {
+  const body = JSON.stringify({id: crypto.randomUUID(), type: 'payment.succeeded',
+    data: {order_id: order.id, amount: order.total}});
+  const t = Math.floor(Date.now() / 1000), enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode('whsec_aiopen_r2_test'),
+    {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);
+  const mac = await crypto.subtle.sign('HMAC', key, enc.encode(t + '.' + body));
+  const hex = [...new Uint8Array(mac)].map(b => b.toString(16).padStart(2, '0')).join('');
+  await api('POST', '/api/payments/webhook', null, body, {'X-Signature': `t=${t},v1=${hex}`});
+});
+
+const status = (who, value) => api('POST', `/api/orders/${order.id}/status`, who, {status: value});
+on('raccept', () => status(rest, 'ACCEPTED'));
+on('ready', () => status(rest, 'READY'));
+on('pickup', () => status(rider, 'PICKED_UP'));
+on('deliver', () => status(rider, 'DELIVERED'));
+on('accept', () => api('POST', `/api/riders/${rider.id}/offers/${offerId}/accept`, rider));
+on('ask', async () => {
+  const r = await api('POST', '/api/support/ask', cust, {question: $('q').value, order_id: order.id});
+  $('answer').textContent = r.answer + ' (source: ' + r.source + ')';
+});
+</script>
+</body>
+</html>
